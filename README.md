@@ -6,7 +6,7 @@ The official Docker image has no ARMv5 variant. This project packages AdGuard’
 
 ## How it works
 
-1. Every 6 hours the workflow looks up the latest stable AdGuard Home release.
+1. Every 1 week the workflow looks up the latest stable AdGuard Home release.
 2. If that version is already on Docker Hub, it stops.
 3. Otherwise it downloads `AdGuardHome_linux_armv5.tar.gz` and verifies its SHA-256 against the release’s `checksums.txt`.
 4. It builds the image and runs `--version` on an emulated ARM926 CPU.
