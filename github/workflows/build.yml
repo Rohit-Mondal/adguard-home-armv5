@@ -1,0 +1,99 @@
+name: Build AdGuard Home ARMv5
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # check for a new release every 6 hours
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag such as v0.107.0 (empty = latest release)"
+        required: false
+      force:
+        description: "Rebuild even if the tag already exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-armv5
+
+env:
+  IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/adguardhome-armv5
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          latest=$(gh api repos/AdguardTeam/AdGuardHome/releases/latest --jq .tag_name)
+          version="${INPUT:-$latest}"
+          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid version: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<END"
+            echo "$IMAGE:$version"
+            if [ "$version" = "$latest" ]; then echo "$IMAGE:latest"; fi
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Skip if already published
+        id: check
+        env:
+          FORCE: ${{ inputs.force }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [ "$FORCE" != "true" ] && docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$VERSION already published"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v4
+        if: steps.check.outputs.build == 'true'
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.check.outputs.build == 'true'
+
+      - name: Build test image
+        if: steps.check.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm/v5
+          build-args: VERSION=${{ steps.ver.outputs.version }}
+          load: true
+          provenance: false
+          tags: adguardhome-armv5:test
+
+      - name: Smoke test on emulated ARM926 (ARMv5)
+        if: steps.check.outputs.build == 'true'
+        run: docker run --rm --platform linux/arm/v5 -e QEMU_CPU=arm926 adguardhome-armv5:test --version
+
+      - name: Push to Docker Hub
+        if: steps.check.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm/v5
+          build-args: VERSION=${{ steps.ver.outputs.version }}
+          push: true
+          provenance: false
+          tags: ${{ steps.ver.outputs.tags }}
