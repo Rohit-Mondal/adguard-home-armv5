@@ -2,7 +2,7 @@ name: Build AdGuard Home ARMv5
 
 on:
   schedule:
-    - cron: "17 */6 * * *"   # check for a new release every 6 hours
+    - cron: "17 0 * * 1"  # check for a new release every 6 hours
   workflow_dispatch:
     inputs:
       version:
